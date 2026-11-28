@@ -78,7 +78,7 @@ ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 72ch; }
 
   <section class="verdict" aria-label="Summary">
     <div class="panel rec">
-      <div class="kicker">Chosen: process-video.sh --encoding vc1</div>
+      <div class="kicker">Chosen: process-video.sh --encoding av1 --gpu</div>
       <div class="big">AV1 GPU, full GPU pipeline, cq 36</div>
       <p>100 MB, compared with 109 MB for SVT-AV1. <b>31 s instead of 215 s.</b> The CPU uses 0.6 thread instead of 12.6. XPSNR is higher than SVT-AV1, SSIM and PSNR are a little lower (0.962 against 0.965).</p>
     </div>
@@ -102,7 +102,7 @@ ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 72ch; }
       <button class="seg" id="m-ssim" data-m="ssim" aria-pressed="false">SSIM</button>
       <button class="seg" id="m-psnr" data-m="psnr" aria-pressed="false">PSNR</button>
     </div>
-    <p class="note">Up and to the left is better: higher quality, smaller file. The source is 314 MB.</p>
+    <p class="note">h265 --gpu now uses cq 28 with GPU decode. Up and to the left is better: higher quality, smaller file. The source is 314 MB.</p>
     <div class="chartwrap" id="chartwrap">
       <svg id="chart" viewBox="0 0 900 420" role="img" aria-label="File size against quality for each encode"></svg>
       <div class="tip" id="tip" hidden></div>
@@ -146,10 +146,10 @@ ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 72ch; }
     <h2>Findings</h2>
     <ul>
       <li><b>The quality differences are small.</b> The whole range is SSIM 0.960 to 0.968. Before you pick, look at the same scene in the files in <span class="mono">E:\03\compare</span> and <span class="mono">E:\03\compare\tune</span>.</li>
-      <li><b>The GPU defaults in <span class="mono">process-video.sh</span> keep too much data.</b> <span class="mono">-cq 24</span> (h265) gives 85% of the source size, <span class="mono">-cq 30</span> (AV1) gives 60%. At AV1 <span class="mono">-cq 36</span> the file is the size of SVT-AV1's.</li>
+      <li><b>The old GPU defaults in <span class="mono">process-video.sh</span> kept too much data.</b> <span class="mono">-cq 24</span> (h265) gave 85% of the source size, <span class="mono">-cq 30</span> (AV1) gave 60%. At AV1 <span class="mono">-cq 36</span> the file is the size of SVT-AV1's.</li>
       <li><b>Full GPU pipeline</b> (<span class="mono">-hwaccel cuda -hwaccel_output_format cuda</span>, <span class="mono">-highbitdepth 1</span> instead of <span class="mono">-pix_fmt p010le</span>): the same file and quality as CPU decode, but the CPU drops from 3.7 threads to 0.6.</li>
       <li><b>Lookahead</b> (<span class="mono">-rc-lookahead 32 -lookahead_level 3</span>) at the same cq: a 12% larger file, the same SSIM as cq 34 at a 9% smaller size, and twice the time (still 3.5 times faster than SVT-AV1).</li>
-      <li><b>x265 runs 4 times slower than it should in WSL.</b> WSL has no NUMA nodes in <span class="mono">/sys</span>, so x265 creates no thread pool. <span class="mono">-x265-params pools=16</span> fixes it: 1042 s → 258 s, with the same file size and quality. Only an explicit count works; <span class="mono">pools=+</span> and <span class="mono">pools=*</span> don't. Not applied to process-video.sh yet.</li>
+      <li><b>x265 runs 4 times slower than it should in WSL.</b> WSL has no NUMA nodes in <span class="mono">/sys</span>, so x265 creates no thread pool. <span class="mono">-x265-params pools=16</span> fixes it: 1042 s → 258 s, with the same file size and quality. Only an explicit count works; <span class="mono">pools=+</span> and <span class="mono">pools=*</span> don't. process-video.sh passes pools=$(nproc).</li>
       <li><b>SVT-AV1 ranks low on XPSNR but high on SSIM and PSNR.</b> Its default tuning targets PSNR, which likely explains the difference. Switch the metric above to see how the order changes.</li>
     </ul>
   </section>
@@ -157,13 +157,13 @@ ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 72ch; }
 
 <script>
 const D = [
-  {id:"h265-gpu-cq24", name:"h265 GPU cq 24", tag:"script default", kind:"gpu", codec:"h265", xpsnr:34.7507, ssim:0.967555, psnr:35.4846, mb:265.9, s:50.5, cpu:2.3, nvenc:96},
-  {id:"av1-gpu-cq30", name:"AV1 GPU cq 30", tag:"script default", kind:"gpu", codec:"av1", xpsnr:34.3788, ssim:0.966336, psnr:35.4330, mb:188.1, s:34.6, cpu:3.6, nvenc:78},
-  {id:"h265-gpu-cq28", name:"h265 GPU cq 28", kind:"gpu", codec:"h265", xpsnr:33.9643, ssim:0.964010, psnr:35.3102, mb:148.3, s:50.4, cpu:2.4, nvenc:96},
+  {id:"h265-gpu-cq24", name:"h265 GPU cq 24", tag:"old default", kind:"gpu", codec:"h265", xpsnr:34.7507, ssim:0.967555, psnr:35.4846, mb:265.9, s:50.5, cpu:2.3, nvenc:96},
+  {id:"av1-gpu-cq30", name:"AV1 GPU cq 30", tag:"old default", kind:"gpu", codec:"av1", xpsnr:34.3788, ssim:0.966336, psnr:35.4330, mb:188.1, s:34.6, cpu:3.6, nvenc:78},
+  {id:"h265-gpu-cq28", name:"h265 GPU cq 28", tag:"h265 --gpu", kind:"gpu", codec:"h265", xpsnr:33.9643, ssim:0.964010, psnr:35.3102, mb:148.3, s:50.4, cpu:2.4, nvenc:96},
   {id:"av1-gpu-cq34", name:"AV1 GPU cq 34", kind:"gpu", codec:"av1", xpsnr:33.8188, ssim:0.963651, psnr:35.3069, mb:123.3, s:35.9, cpu:3.6, nvenc:73},
   {id:"h265-cpu", name:"h265 CPU x265 crf 22", tag:"script default", note:"with pools=16; 1042 s without it", kind:"cpu", codec:"h265", xpsnr:33.7228, ssim:0.965183, psnr:35.3649, mb:162.4, s:257.5, cpu:11.9, nvenc:0},
   {id:"av1-gpufull-la-cq36", name:"AV1 GPU full + lookahead cq 36", kind:"gpufull", codec:"av1", xpsnr:33.6893, ssim:0.963659, psnr:35.3173, mb:112.1, s:62.0, cpu:0.5, nvenc:73},
-  {id:"av1-gpufull-cq36", name:"AV1 GPU full cq 36", tag:"vc1", rec:true, kind:"gpufull", codec:"av1", xpsnr:33.5190, ssim:0.962002, psnr:35.2313, mb:100.3, s:30.5, cpu:0.6, nvenc:88},
+  {id:"av1-gpufull-cq36", name:"AV1 GPU full cq 36", tag:"av1 --gpu", rec:true, kind:"gpufull", codec:"av1", xpsnr:33.5190, ssim:0.962002, psnr:35.2313, mb:100.3, s:30.5, cpu:0.6, nvenc:88},
   {id:"av1-gpu-cq36", name:"AV1 GPU cq 36", kind:"gpu", codec:"av1", xpsnr:33.5185, ssim:0.961997, psnr:35.2310, mb:100.3, s:33.1, cpu:3.7, nvenc:78},
   {id:"h265-gpu-cq30", name:"h265 GPU cq 30", kind:"gpu", codec:"h265", xpsnr:33.5045, ssim:0.961461, psnr:35.1878, mb:109.4, s:50.4, cpu:2.3, nvenc:96},
   {id:"av1-cpu", name:"AV1 CPU SVT-AV1 crf 30", tag:"script default", note:"GPU decode: identical file, same time", kind:"cpu", codec:"av1", xpsnr:33.2540, ssim:0.964553, psnr:35.3384, mb:109.3, s:215.2, cpu:12.6, nvenc:0},

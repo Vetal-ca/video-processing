@@ -53,12 +53,13 @@ Short and long options are equivalent.
       processing_phase: "smoothing=30:zoom=0"
   ```
 
-- `-e, --encoding <h265|av1|vc1>`
+- `-e, --encoding <h265|av1>`
   Select output codec and container.
   Default: h265.
 
     - h265
-      - Video: libx265 -crf 22
+      - Video: libx265 -crf 22 -x265-params pools=<CPU count>
+        (in WSL x265 finds no NUMA nodes and creates no thread pool without a count)
       - Audio: aac -b:a 128k
       - Extension: .h265.mp4
 
@@ -67,18 +68,13 @@ Short and long options are equivalent.
       - Audio: libopus -b:a 128k
       - Extension: .av1.mkv
 
-    - vc1: AV1 on the GPU, about the size and quality of `av1`, 7x faster, CPU almost idle.
-      Tests: `tests/2026-11-28-gpu-cpu`.
-      - Video: av1_nvenc -cq 36, preset p7, 10-bit (the `--gpu` options), `--gpu` implied
-      - Decode on the GPU (`-hwaccel cuda`). Without rescale, deinterlace, VR or deshake
-        the frames stay in GPU memory
-      - Audio: libopus -b:a 128k
-      - Extension: .av1.mkv
-
 - `-g, --gpu`
-  Encode on the NVIDIA GPU: `hevc_nvenc -cq 24` or `av1_nvenc -cq 30`, preset p7, 10-bit.
-  Same audio and extensions. Filters (rescale, deinterlace, deshake) still run on the CPU.
-  About 7x faster than libx265 and 5x faster than libsvtav1 on an RTX 5060 Ti (1080p).
+  Encode on the NVIDIA GPU: `hevc_nvenc -cq 28` or `av1_nvenc -cq 36`, preset p7, 10-bit.
+  About the size and quality of libx265 and libsvtav1, see `tests/2026-11-28-gpu-cpu`.
+  Same audio and extensions. Decoding runs on the GPU too (`-hwaccel cuda`). Without
+  rescale, deinterlace, VR or deshake the frames stay in GPU memory; with them, the
+  filters run on the CPU.
+  On an RTX 5060 Ti (1080p): AV1 7x faster than libsvtav1, h265 5x faster than libx265.
   The container gets `--device /dev/dxg --volume /usr/lib/wsl:/usr/lib/wsl:ro`.
 
   Check the GPU is visible:
@@ -143,13 +139,7 @@ Process only `.mkv` files:
 ./process-video.sh --dir /path/to/videos --encoding av1 --gpu
 ```
 
-### 7. AV1 with the vc1 profile
-
-```bash
-./process-video.sh --dir /path/to/videos --encoding vc1
-```
-
-### 8. VR video to normal perspective, H.265
+### 7. VR video to normal perspective, H.265
 
 ```bash
 ./process-video.sh --dir /path/to/vr_videos --vf --encoding h265
