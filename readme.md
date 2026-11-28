@@ -65,8 +65,8 @@ Short and long options are equivalent.
 
     - av1
       - Video: libsvtav1 -crf 30 -preset 6
-      - Audio: libopus -b:a 128k
-      - Extension: .av1.mkv
+      - Audio: aac -b:a 128k
+      - Extension: .av1.mp4
 
 - `-g, --gpu`
   Encode on the NVIDIA GPU: `hevc_nvenc -cq 28` or `av1_nvenc -cq 36`, preset p7, 10-bit.
@@ -89,7 +89,9 @@ Short and long options are equivalent.
 For each `input.ext` the script produces:
 
 - H.265: `input.h265.mp4`
-- AV1: `input.av1.mkv`
+- AV1: `input.av1.mp4`
+
+Both are mp4 with the index at the start (`-movflags +faststart`), so playback starts before the whole file loads.
 
 A log file is created in the target directory:
 

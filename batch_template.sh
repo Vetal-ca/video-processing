@@ -38,6 +38,7 @@ for src_file in %%select%%; do
     -c:v %%codec_v%% %%codec_extra%% \
     -c:a %%codec_a%% -b:a 128k \
     -max_muxing_queue_size 9999 \
+    -movflags +faststart \
     %%deinterlace_opts%% \
     %%deshake_processing_opts%% \
     %%rescale%% \

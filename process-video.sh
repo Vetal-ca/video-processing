@@ -101,10 +101,10 @@ function process_video() {
     codec_v="hevc_nvenc" codec_extra="${nvenc_opts} -cq 28" codec_a="aac" codec_ext="h265.mp4"
     ;;
   av1)
-    codec_v="libsvtav1" codec_extra="-crf 30 -preset 6" codec_a="libopus" codec_ext="av1.mkv"
+    codec_v="libsvtav1" codec_extra="-crf 30 -preset 6" codec_a="aac" codec_ext="av1.mp4"
     ;;
   av1-gpu)
-    codec_v="av1_nvenc" codec_extra="${nvenc_opts} -cq 36" codec_a="libopus" codec_ext="av1.mkv"
+    codec_v="av1_nvenc" codec_extra="${nvenc_opts} -cq 36" codec_a="aac" codec_ext="av1.mp4"
     ;;
   *)
     echo "Unknown encoding '${encoding}', expected h265 or av1" >&2
