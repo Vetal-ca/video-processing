@@ -33,6 +33,7 @@ for src_file in %%select%%; do
 
   ffmpeg \
     -stats \
+    %%input_opts%% \
     -i "${src_file}" \
     -c:v %%codec_v%% %%codec_extra%% \
     -c:a %%codec_a%% -b:a 128k \

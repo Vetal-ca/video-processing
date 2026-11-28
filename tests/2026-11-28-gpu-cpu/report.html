@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPU vs CPU Encode Test</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; verdict first, chart, then the ranked table */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #191c20; --muted: #5d6570; --line: #e3e6ea; --axis: #c2c7ce;
+  --cpu: #f47230; --gpu: #257de0; --gpufull: #00b894; --rec: #191c20; --recbg: #eef6f3;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1113; --surface: #181b1e; --fg: #eceef0; --muted: #9aa2ab; --line: #2b2f34; --axis: #474c52;
+  --cpu: #e76624; --gpu: #338ced; --gpufull: #00a888; --rec: #eceef0; --recbg: #14241f; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f1113; --surface: #181b1e; --fg: #eceef0; --muted: #9aa2ab; --line: #2b2f34; --axis: #474c52;
+  --cpu: #e76624; --gpu: #338ced; --gpufull: #00a888; --rec: #eceef0; --recbg: #14241f; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.55; }
+main { max-width: 980px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 28px; }
+h1 { font-size: 1.75rem; font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+h2 { font-size: 1.1rem; font-weight: 600; margin: 0 0 10px; text-wrap: balance; }
+p { margin: 0; max-width: 68ch; }
+.sub { color: var(--muted); margin-top: 6px; }
+.mono { font-family: var(--mono); font-size: 0.86em; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
+.verdict { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.verdict .panel { display: grid; gap: 6px; align-content: start; }
+.verdict .rec { background: var(--recbg); border-color: var(--gpufull); }
+.kicker { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+.big { font-size: 1.15rem; font-weight: 600; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.controls span { color: var(--muted); font-size: 0.88rem; margin-right: 4px; }
+button.seg { font: inherit; font-size: 0.88rem; border: 1px solid var(--line); background: var(--surface); color: var(--fg);
+  padding: 4px 12px; border-radius: 999px; cursor: pointer; }
+button.seg[aria-pressed="true"] { background: var(--fg); color: var(--surface); border-color: var(--fg); }
+button.seg:focus-visible { outline: 2px solid var(--gpu); outline-offset: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.86rem; color: var(--muted); margin-top: 8px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.legend i.sq { border-radius: 2px; }
+.legend i.hollow { background: transparent !important; border: 1.5px solid var(--muted); }
+.chartwrap { position: relative; overflow-x: auto; }
+svg { display: block; width: 100%; min-width: 560px; height: auto; }
+svg text { fill: var(--muted); font-family: var(--sans); font-size: 11px; }
+svg .lbl { fill: var(--fg); font-size: 11.5px; font-weight: 500; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 10px; font-size: 0.82rem; line-height: 1.45; box-shadow: 0 4px 14px rgba(0,0,0,0.12); min-width: 190px; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 0.88rem; }
+th { text-align: left; font-weight: 600; color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em;
+  padding: 6px 8px; border-bottom: 1px solid var(--axis); white-space: nowrap; }
+td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; font-variant-numeric: tabular-nums; }
+td.num, th.num { text-align: right; }
+tr.recrow td { background: var(--recbg); }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; }
+.dot.sq { border-radius: 2px; }
+.bar { position: relative; height: 8px; background: var(--line); border-radius: 4px; min-width: 70px; }
+.bar b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--muted); }
+.tag { display: inline-block; font-size: 0.7rem; padding: 0 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); margin-left: 6px; white-space: nowrap; }
+.note { color: var(--muted); font-size: 0.86rem; }
+ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 72ch; }
+@media (prefers-reduced-motion: no-preference) { circle, rect.pt { transition: opacity .15s; } }
+</style>
+</head>
+<body>
+
+<main>
+  <header>
+    <h1>GPU vs CPU encode test</h1>
+    <p class="sub"><span class="mono">E:\03\test-file.mp4</span>: H.264 1080p25, 5:17, 7.8 Mbit/s, 314 MB. Image <span class="mono">vetalca/ffmpeg:9.1</span>, RTX 5060 Ti, Ryzen 7 3700X (16 threads). Quality is measured against the source.</p>
+  </header>
+
+  <section class="verdict" aria-label="Summary">
+    <div class="panel rec">
+      <div class="kicker">Chosen: process-video.sh --encoding vc1</div>
+      <div class="big">AV1 GPU, full GPU pipeline, cq 36</div>
+      <p>100 MB, compared with 109 MB for SVT-AV1. <b>31 s instead of 215 s.</b> The CPU uses 0.6 thread instead of 12.6. XPSNR is higher than SVT-AV1, SSIM and PSNR are a little lower (0.962 against 0.965).</p>
+    </div>
+    <div class="panel">
+      <div class="kicker">Closer to SVT-AV1 on SSIM</div>
+      <div class="big">Same with lookahead</div>
+      <p><span class="mono">-rc-lookahead 32 -lookahead_level 3</span>: 112 MB, 62 s, SSIM 0.964. Twice the time for a small gain.</p>
+    </div>
+    <div class="panel">
+      <div class="kicker">Mixed CPU + GPU</div>
+      <div class="big">No gain in one encode</div>
+      <p>GPU decode + CPU SVT-AV1 gave a byte-identical file in the same 215 s, because decoding is a small part of the cost. One encoder cannot be split between CPU and GPU.</p>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Size against quality</h2>
+    <div class="controls" role="group" aria-label="Quality metric">
+      <span>Quality metric</span>
+      <button class="seg" id="m-xpsnr" data-m="xpsnr" aria-pressed="true">XPSNR (perceptual)</button>
+      <button class="seg" id="m-ssim" data-m="ssim" aria-pressed="false">SSIM</button>
+      <button class="seg" id="m-psnr" data-m="psnr" aria-pressed="false">PSNR</button>
+    </div>
+    <p class="note">Up and to the left is better: higher quality, smaller file. The source is 314 MB.</p>
+    <div class="chartwrap" id="chartwrap">
+      <svg id="chart" viewBox="0 0 900 420" role="img" aria-label="File size against quality for each encode"></svg>
+      <div class="tip" id="tip" hidden></div>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--cpu)"></i>CPU encode</span>
+      <span><i style="background:var(--gpu)"></i>GPU encode, CPU decode (as in process-video.sh)</span>
+      <span><i style="background:var(--gpufull)"></i>GPU encode + GPU decode</span>
+      <span><i class="hollow"></i>AV1</span>
+      <span><i class="hollow sq"></i>h265</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>All encodes, best quality first</h2>
+    <p class="note" id="sortnote" style="margin-bottom:10px">Sorted by XPSNR. Bars are scaled to the largest value in the column.</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr>
+          <th>#</th><th>Encode</th><th class="num">XPSNR</th><th class="num">SSIM</th><th class="num">PSNR</th>
+          <th class="num">Size</th><th></th><th class="num">Time</th><th></th><th class="num">CPU threads</th><th class="num">NVENC</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="note" style="margin-top:10px">CPU threads is the average from <span class="mono">docker stats</span>; 16 means the whole CPU. NVENC is the average load of the GPU video encoder from <span class="mono">nvidia-smi</span>. Overall GPU load stayed at 25% or less in every run.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Quality metrics</h2>
+    <p class="note" style="margin-bottom:10px">Each metric compares every frame of the encode with the same source frame, on brightness (Y), averaged over the video. Higher is better.</p>
+    <ul>
+      <li><b>PSNR</b> (Peak Signal-to-Noise Ratio, dB): the average pixel difference from the source. It counts an error in a flat sky the same as one in busy foliage, where nobody sees it. Each +1 dB is about 20% less error. Encoders tuned for PSNR, such as SVT-AV1 by default, score well on it.</li>
+      <li><b>SSIM</b> (Structural Similarity, 0 to 1): compares local brightness, contrast and structure (edges, texture) in small blocks. It is closer to what the eye notices than PSNR. 1.0 is identical; 0.95 to 0.97, where all these encodes are, is good quality with differences seen only in a close comparison.</li>
+      <li><b>XPSNR</b> (extended perceptually weighted PSNR, dB): PSNR where each error is weighted by how visible it is. Errors in detail and motion count less; errors in flat, still areas, where banding and blocking show, count more. It matches viewer ratings better than plain PSNR, and is comparable only with other XPSNR values.</li>
+    </ul>
+    <p class="note" style="margin-top:10px">For these files, 0.5 dB XPSNR or 0.003 SSIM is hard to see in normal viewing. The image has no libvmaf, so there is no VMAF score.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Findings</h2>
+    <ul>
+      <li><b>The quality differences are small.</b> The whole range is SSIM 0.960 to 0.968. Before you pick, look at the same scene in the files in <span class="mono">E:\03\compare</span> and <span class="mono">E:\03\compare\tune</span>.</li>
+      <li><b>The GPU defaults in <span class="mono">process-video.sh</span> keep too much data.</b> <span class="mono">-cq 24</span> (h265) gives 85% of the source size, <span class="mono">-cq 30</span> (AV1) gives 60%. At AV1 <span class="mono">-cq 36</span> the file is the size of SVT-AV1's.</li>
+      <li><b>Full GPU pipeline</b> (<span class="mono">-hwaccel cuda -hwaccel_output_format cuda</span>, <span class="mono">-highbitdepth 1</span> instead of <span class="mono">-pix_fmt p010le</span>): the same file and quality as CPU decode, but the CPU drops from 3.7 threads to 0.6.</li>
+      <li><b>Lookahead</b> (<span class="mono">-rc-lookahead 32 -lookahead_level 3</span>) at the same cq: a 12% larger file, the same SSIM as cq 34 at a 9% smaller size, and twice the time (still 3.5 times faster than SVT-AV1).</li>
+      <li><b>x265 runs 4 times slower than it should in WSL.</b> WSL has no NUMA nodes in <span class="mono">/sys</span>, so x265 creates no thread pool. <span class="mono">-x265-params pools=16</span> fixes it: 1042 s → 258 s, with the same file size and quality. Only an explicit count works; <span class="mono">pools=+</span> and <span class="mono">pools=*</span> don't. Not applied to process-video.sh yet.</li>
+      <li><b>SVT-AV1 ranks low on XPSNR but high on SSIM and PSNR.</b> Its default tuning targets PSNR, which likely explains the difference. Switch the metric above to see how the order changes.</li>
+    </ul>
+  </section>
+</main>
+
+<script>
+const D = [
+  {id:"h265-gpu-cq24", name:"h265 GPU cq 24", tag:"script default", kind:"gpu", codec:"h265", xpsnr:34.7507, ssim:0.967555, psnr:35.4846, mb:265.9, s:50.5, cpu:2.3, nvenc:96},
+  {id:"av1-gpu-cq30", name:"AV1 GPU cq 30", tag:"script default", kind:"gpu", codec:"av1", xpsnr:34.3788, ssim:0.966336, psnr:35.4330, mb:188.1, s:34.6, cpu:3.6, nvenc:78},
+  {id:"h265-gpu-cq28", name:"h265 GPU cq 28", kind:"gpu", codec:"h265", xpsnr:33.9643, ssim:0.964010, psnr:35.3102, mb:148.3, s:50.4, cpu:2.4, nvenc:96},
+  {id:"av1-gpu-cq34", name:"AV1 GPU cq 34", kind:"gpu", codec:"av1", xpsnr:33.8188, ssim:0.963651, psnr:35.3069, mb:123.3, s:35.9, cpu:3.6, nvenc:73},
+  {id:"h265-cpu", name:"h265 CPU x265 crf 22", tag:"script default", note:"with pools=16; 1042 s without it", kind:"cpu", codec:"h265", xpsnr:33.7228, ssim:0.965183, psnr:35.3649, mb:162.4, s:257.5, cpu:11.9, nvenc:0},
+  {id:"av1-gpufull-la-cq36", name:"AV1 GPU full + lookahead cq 36", kind:"gpufull", codec:"av1", xpsnr:33.6893, ssim:0.963659, psnr:35.3173, mb:112.1, s:62.0, cpu:0.5, nvenc:73},
+  {id:"av1-gpufull-cq36", name:"AV1 GPU full cq 36", tag:"vc1", rec:true, kind:"gpufull", codec:"av1", xpsnr:33.5190, ssim:0.962002, psnr:35.2313, mb:100.3, s:30.5, cpu:0.6, nvenc:88},
+  {id:"av1-gpu-cq36", name:"AV1 GPU cq 36", kind:"gpu", codec:"av1", xpsnr:33.5185, ssim:0.961997, psnr:35.2310, mb:100.3, s:33.1, cpu:3.7, nvenc:78},
+  {id:"h265-gpu-cq30", name:"h265 GPU cq 30", kind:"gpu", codec:"h265", xpsnr:33.5045, ssim:0.961461, psnr:35.1878, mb:109.4, s:50.4, cpu:2.3, nvenc:96},
+  {id:"av1-cpu", name:"AV1 CPU SVT-AV1 crf 30", tag:"script default", note:"GPU decode: identical file, same time", kind:"cpu", codec:"av1", xpsnr:33.2540, ssim:0.964553, psnr:35.3384, mb:109.3, s:215.2, cpu:12.6, nvenc:0},
+  {id:"av1-gpu-cq38", name:"AV1 GPU cq 38", kind:"gpu", codec:"av1", xpsnr:33.2009, ssim:0.960098, psnr:35.1447, mb:81.9, s:33.5, cpu:3.7, nvenc:79},
+];
+const KIND = {cpu:"CPU encode", gpu:"GPU encode, CPU decode", gpufull:"GPU encode + GPU decode"};
+const COLOR = k => `var(--${k})`;
+const METRIC = {xpsnr:{label:"XPSNR Y, dB", fmt:v=>v.toFixed(2)}, ssim:{label:"SSIM Y", fmt:v=>v.toFixed(4)}, psnr:{label:"PSNR Y, dB", fmt:v=>v.toFixed(2)}};
+const LABELED = new Set(["h265-gpu-cq24","av1-gpu-cq30","h265-cpu","av1-cpu","av1-gpufull-la-cq36","av1-gpufull-cq36","av1-gpu-cq38","h265-gpu-cq28"]);
+let metric = "xpsnr";
+
+const svg = document.getElementById("chart"), tip = document.getElementById("tip"), wrap = document.getElementById("chartwrap");
+const W = 900, H = 420, M = {l:62, r:24, t:16, b:44};
+const NS = "http://www.w3.org/2000/svg";
+const el = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; };
+
+function niceTicks(lo, hi, n) {
+  const step0 = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(f => f * mag).find(s => s >= step0);
+  const ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(+v.toFixed(6));
+  return ticks;
+}
+
+function draw() {
+  svg.replaceChildren();
+  const vals = D.map(d => d[metric]);
+  let ylo = Math.min(...vals), yhi = Math.max(...vals); const pad = (yhi - ylo) * 0.08; ylo -= pad; yhi += pad;
+  const xlo = 60, xhi = 280;
+  const x = v => M.l + (v - xlo) / (xhi - xlo) * (W - M.l - M.r);
+  const y = v => H - M.b - (v - ylo) / (yhi - ylo) * (H - M.t - M.b);
+  for (const t of niceTicks(ylo, yhi, 5)) {
+    if (t < ylo || t > yhi) continue;
+    svg.append(el("line", {x1:M.l, x2:W-M.r, y1:y(t), y2:y(t), stroke:"var(--line)", "stroke-width":1}));
+    svg.append(el("text", {x:M.l-8, y:y(t)+4, "text-anchor":"end"}, METRIC[metric].fmt(t)));
+  }
+  for (const t of [80,120,160,200,240,280]) {
+    svg.append(el("line", {x1:x(t), x2:x(t), y1:H-M.b, y2:H-M.b+5, stroke:"var(--axis)"}));
+    svg.append(el("text", {x:x(t), y:H-M.b+18, "text-anchor":"middle"}, t + " MB"));
+  }
+  svg.append(el("line", {x1:M.l, x2:W-M.r, y1:H-M.b, y2:H-M.b, stroke:"var(--axis)"}));
+  svg.append(el("text", {x:(M.l+W-M.r)/2, y:H-6, "text-anchor":"middle"}, "File size (smaller is better)"));
+  svg.append(el("text", {x:14, y:(M.t+H-M.b)/2, "text-anchor":"middle", transform:`rotate(-90 14 ${(M.t+H-M.b)/2})`}, METRIC[metric].label + " (higher is better)"));
+
+  // points; the two cq 36 files are identical in position, nudge the CPU-decode one slightly so both stay visible
+  for (const d of D) {
+    const cx = x(d.mb) + (d.id === "av1-gpu-cq36" ? 7 : 0), cy = y(d[metric]);
+    const g = el("g", {tabindex:0, role:"img", "aria-label":`${d.name}: ${d.mb} MB, ${METRIC[metric].label} ${METRIC[metric].fmt(d[metric])}`});
+    if (d.rec) g.append(el("circle", {cx, cy, r:12, fill:"none", stroke:"var(--rec)", "stroke-width":1.5, "stroke-dasharray":"3 3"}));
+    const mark = d.codec === "av1"
+      ? el("circle", {cx, cy, r:6.5, fill:COLOR(d.kind), stroke:"var(--surface)", "stroke-width":2})
+      : el("rect", {class:"pt", x:cx-6, y:cy-6, width:12, height:12, rx:2, fill:COLOR(d.kind), stroke:"var(--surface)", "stroke-width":2});
+    g.append(mark);
+    g.append(el("circle", {cx, cy, r:16, fill:"transparent"}));
+    if (LABELED.has(d.id)) {
+      const right = d.mb < 230;
+      g.append(el("text", {class:"lbl", x: right ? cx + 14 : cx - 14, y: cy + 4, "text-anchor": right ? "start" : "end"}, d.name.replace(" SVT-AV1","").replace(" x265","")));
+    }
+    const show = () => {
+      tip.innerHTML = `<b>${d.name}</b>${d.tag ? ` <span class="tag">${d.tag}</span>` : ""}<br>${KIND[d.kind]}<br>` +
+        `Size ${d.mb} MB (${Math.round(d.mb/314.1*100)}% of source)<br>XPSNR ${d.xpsnr.toFixed(2)} · SSIM ${d.ssim.toFixed(4)} · PSNR ${d.psnr.toFixed(2)}<br>` +
+        `Time ${Math.round(d.s)} s · CPU ${d.cpu} threads${d.nvenc ? ` · NVENC ${d.nvenc}%` : ""}${d.note ? `<br><i>${d.note}</i>` : ""}`;
+      tip.hidden = false;
+      const r = svg.getBoundingClientRect(), s = r.width / W;
+      let left = cx * s + 14, top = cy * s - 10;
+      if (left + 230 > wrap.clientWidth + wrap.scrollLeft) left = cx * s - 244;
+      tip.style.left = left + "px"; tip.style.top = Math.max(0, top) + "px";
+    };
+    g.addEventListener("mouseenter", show); g.addEventListener("focus", show);
+    g.addEventListener("mouseleave", () => tip.hidden = true); g.addEventListener("blur", () => tip.hidden = true);
+    svg.append(g);
+  }
+}
+
+function table() {
+  const rows = [...D].sort((a, b) => b[metric] - a[metric]);
+  const maxMb = Math.max(...D.map(d => d.mb)), maxS = Math.max(...D.map(d => d.s));
+  document.getElementById("rows").innerHTML = rows.map((d, i) => `
+    <tr class="${d.rec ? "recrow" : ""}">
+      <td>${i + 1}</td>
+      <td><span class="dot ${d.codec === "h265" ? "sq" : ""}" style="background:${COLOR(d.kind)}"></span>${d.name}${d.tag ? `<span class="tag">${d.tag}</span>` : ""}${d.note ? `<div class="note">${d.note}</div>` : ""}</td>
+      <td class="num"${metric==="xpsnr"?' style="font-weight:600"':""}>${d.xpsnr.toFixed(2)}</td>
+      <td class="num"${metric==="ssim"?' style="font-weight:600"':""}>${d.ssim.toFixed(4)}</td>
+      <td class="num"${metric==="psnr"?' style="font-weight:600"':""}>${d.psnr.toFixed(2)}</td>
+      <td class="num">${d.mb.toFixed(1)} MB</td><td><div class="bar"><b style="width:${d.mb/maxMb*100}%"></b></div></td>
+      <td class="num">${Math.round(d.s)} s</td><td><div class="bar"><b style="width:${d.s/maxS*100}%"></b></div></td>
+      <td class="num">${d.cpu}</td><td class="num">${d.nvenc ? d.nvenc + "%" : "—"}</td>
+    </tr>`).join("");
+  document.getElementById("sortnote").textContent = `Sorted by ${METRIC[metric].label.split(",")[0]}. Bars are scaled to the largest value in the column.`;
+}
+
+document.querySelectorAll("button.seg").forEach(b => b.addEventListener("click", () => {
+  metric = b.dataset.m;
+  document.querySelectorAll("button.seg").forEach(o => o.setAttribute("aria-pressed", o === b));
+  tip.hidden = true; draw(); table();
+}));
+draw(); table();
+</script>
+
+</body>
+</html>

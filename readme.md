@@ -53,7 +53,7 @@ Short and long options are equivalent.
       processing_phase: "smoothing=30:zoom=0"
   ```
 
-- `-e, --encoding <h265|av1>`
+- `-e, --encoding <h265|av1|vc1>`
   Select output codec and container.
   Default: h265.
 
@@ -64,6 +64,14 @@ Short and long options are equivalent.
 
     - av1
       - Video: libsvtav1 -crf 30 -preset 6
+      - Audio: libopus -b:a 128k
+      - Extension: .av1.mkv
+
+    - vc1: AV1 on the GPU, about the size and quality of `av1`, 7x faster, CPU almost idle.
+      Tests: `tests/2026-11-28-gpu-cpu`.
+      - Video: av1_nvenc -cq 36, preset p7, 10-bit (the `--gpu` options), `--gpu` implied
+      - Decode on the GPU (`-hwaccel cuda`). Without rescale, deinterlace, VR or deshake
+        the frames stay in GPU memory
       - Audio: libopus -b:a 128k
       - Extension: .av1.mkv
 
@@ -135,7 +143,13 @@ Process only `.mkv` files:
 ./process-video.sh --dir /path/to/videos --encoding av1 --gpu
 ```
 
-### 7. VR video to normal perspective, H.265
+### 7. AV1 with the vc1 profile
+
+```bash
+./process-video.sh --dir /path/to/videos --encoding vc1
+```
+
+### 8. VR video to normal perspective, H.265
 
 ```bash
 ./process-video.sh --dir /path/to/vr_videos --vf --encoding h265

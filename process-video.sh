@@ -3,7 +3,7 @@
 set -euo pipefail
 
   usage() {
-    echo "Usage: ${0##*/} -d|dir <dir_with_video_files> -s|--select *.ext -r|--rescale 1920 -i|--deinterlace -v|--vf --deshake <profile> -e|--encoding h265|av1 -g|--gpu"
+    echo "Usage: ${0##*/} -d|dir <dir_with_video_files> -s|--select *.ext -r|--rescale 1920 -i|--deinterlace -v|--vf --deshake <profile> -e|--encoding h265|av1|vc1 -g|--gpu"
     exit 1
   }
 
@@ -90,23 +90,27 @@ function process_video() {
   fi
 
   local codec_v codec_extra codec_a codec_ext
-  # NVENC: constant quality, slowest preset, 10-bit. -cq is roughly comparable to the CPU -crf
-  local nvenc_opts="-preset p7 -tune hq -rc vbr -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1 -pix_fmt p010le"
+  # NVENC: constant quality, slowest preset. -cq is roughly comparable to the CPU -crf
+  local nvenc_opts="-preset p7 -tune hq -rc vbr -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1"
   case "${encoding}${gpu:+-gpu}" in
   h265)
     codec_v="libx265" codec_extra="-crf 22" codec_a="aac" codec_ext="h265.mp4"
     ;;
   h265-gpu)
-    codec_v="hevc_nvenc" codec_extra="${nvenc_opts} -cq 24" codec_a="aac" codec_ext="h265.mp4"
+    codec_v="hevc_nvenc" codec_extra="${nvenc_opts} -pix_fmt p010le -cq 24" codec_a="aac" codec_ext="h265.mp4"
     ;;
   av1)
     codec_v="libsvtav1" codec_extra="-crf 30 -preset 6" codec_a="libopus" codec_ext="av1.mkv"
     ;;
   av1-gpu)
-    codec_v="av1_nvenc" codec_extra="${nvenc_opts} -cq 30" codec_a="libopus" codec_ext="av1.mkv"
+    codec_v="av1_nvenc" codec_extra="${nvenc_opts} -pix_fmt p010le -cq 30" codec_a="libopus" codec_ext="av1.mkv"
+    ;;
+  vc1 | vc1-gpu) # AV1 on the GPU, about the size and quality of libsvtav1, see tests/2026-11-28-gpu-cpu
+    gpu="1"
+    codec_v="av1_nvenc" codec_extra="${nvenc_opts} -cq 36" codec_a="libopus" codec_ext="av1.mkv"
     ;;
   *)
-    echo "Unknown encoding '${encoding}', expected h265 or av1" >&2
+    echo "Unknown encoding '${encoding}', expected h265, av1 or vc1" >&2
     usage
     ;;
   esac
@@ -160,6 +164,18 @@ function process_video() {
     deshake_processing_opts="-vf \"vidstabtransform=input=\${deshake_transforms}:${deshake_processing_phase}\""
   fi
 
+  # vc1 decodes on the GPU too. Frames stay in GPU memory unless a CPU filter needs them
+  local input_opts=""
+  if [ "${encoding}" = "vc1" ]; then
+    if [ -n "${new_width+set}${deinterlace+set}${vf+set}${deshake_profile+set}" ]; then
+      input_opts="-hwaccel cuda"
+      codec_extra="${codec_extra} -pix_fmt p010le"
+    else
+      input_opts="-hwaccel cuda -hwaccel_output_format cuda"
+      codec_extra="${codec_extra} -highbitdepth 1"
+    fi
+  fi
+
   batch_temp="batch.sh" && \
   image="vetalca/ffmpeg:9.1" && \
 
@@ -182,6 +198,7 @@ function process_video() {
   batch_file="${batch_file//%%deshake%%/${deshake:-0}}"
   batch_file="${batch_file//%%deshake_processing_opts%%/${deshake_processing_opts}}"
   batch_file="${batch_file//%%deshake_detection_opts%%/${deshake_detection_phase}}"
+  batch_file="${batch_file//%%input_opts%%/${input_opts}}"
   batch_file="${batch_file//%%codec_v%%/${codec_v}}"
   batch_file="${batch_file//%%codec_extra%%/${codec_extra}}"
   batch_file="${batch_file//%%codec_a%%/${codec_a}}"
