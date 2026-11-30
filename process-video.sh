@@ -12,12 +12,14 @@ function process_video() {
   local this_dir
   local deshake_profiles
   local batch_template
+  local flashfill_awk
 
   this_script=$(readlink -f "${0}")
   this_dir=$(dirname "${this_script}")
 
   deshake_profiles="${this_dir}/deshake.yaml"
   batch_template="${this_dir}/batch_template.sh"
+  flashfill_awk="${this_dir}/flashfill.awk"
 
 
   opts=$(getopt -o s:d:r:ive:g --long select:,dir:,rescale:,deinterlace,vf,deshake:,encoding:,gpu -n 'parse-options' -- "$@")
@@ -90,20 +92,21 @@ function process_video() {
   fi
 
   local codec_v codec_extra codec_a codec_ext
-  # NVENC: constant quality, slowest preset, 10-bit. -cq is roughly comparable to the CPU -crf
-  local nvenc_opts="-preset p7 -tune hq -rc vbr -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1 -pix_fmt p010le"
+  # NVENC: constant quality, slowest preset. The -cq values give about the size and quality
+  # of the CPU encoders, see tests/2026-11-28-gpu-cpu
+  local nvenc_opts="-preset p7 -tune hq -rc vbr -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1"
   case "${encoding}${gpu:+-gpu}" in
-  h265)
-    codec_v="libx265" codec_extra="-crf 22" codec_a="aac" codec_ext="h265.mp4"
+  h265) # pools: in WSL x265 finds no NUMA nodes and creates no thread pool without a count
+    codec_v="libx265" codec_extra="-crf 22 -x265-params pools=$(nproc)" codec_a="aac" codec_ext="h265.mp4"
     ;;
   h265-gpu)
-    codec_v="hevc_nvenc" codec_extra="${nvenc_opts} -cq 24" codec_a="aac" codec_ext="h265.mp4"
+    codec_v="hevc_nvenc" codec_extra="${nvenc_opts} -cq 28" codec_a="aac" codec_ext="h265.mp4"
     ;;
   av1)
-    codec_v="libsvtav1" codec_extra="-crf 30 -preset 6" codec_a="libopus" codec_ext="av1.mkv"
+    codec_v="libsvtav1" codec_extra="-crf 30 -preset 6" codec_a="aac" codec_ext="av1.mp4"
     ;;
   av1-gpu)
-    codec_v="av1_nvenc" codec_extra="${nvenc_opts} -cq 30" codec_a="libopus" codec_ext="av1.mkv"
+    codec_v="av1_nvenc" codec_extra="${nvenc_opts} -cq 36" codec_a="aac" codec_ext="av1.mp4"
     ;;
   *)
     echo "Unknown encoding '${encoding}', expected h265 or av1" >&2
@@ -143,7 +146,7 @@ function process_video() {
     vf_opts="-vf \"crop=iw/2:ih:0:0,lenscorrection=k1=0.18:k2=0.03:i=bilinear,scale=1920:1080\""
   fi
 
-  local deshake_opts deshake_detection_phase deshake_processing_phase
+  local deshake_opts deshake_detection_phase deshake_processing_phase flash_threshold=""
   if [ -z "${deshake_profile+set}" ]; then
     deshake_processing_opts=""
     deshake_detection_phase=""
@@ -157,7 +160,20 @@ function process_video() {
     fi 
     deshake_detection_phase=$(echo "${deshake_data}" | jq -r ".detection_phase")
     deshake_processing_phase=$(echo "${deshake_data}" | jq -r ".processing_phase")
+    flash_threshold=$(echo "${deshake_data}" | jq -r ".flash_threshold // empty")
     deshake_processing_opts="-vf \"vidstabtransform=input=\${deshake_transforms}:${deshake_processing_phase}\""
+  fi
+
+  # GPU: decode on the GPU too, 10-bit output. Frames stay in GPU memory unless a CPU filter needs them
+  local input_opts=""
+  if [ -n "${gpu}" ]; then
+    if [ -n "${new_width+set}${deinterlace+set}${vf+set}${deshake_profile+set}" ]; then
+      input_opts="-hwaccel cuda"
+      codec_extra="${codec_extra} -pix_fmt p010le"
+    else
+      input_opts="-hwaccel cuda -hwaccel_output_format cuda"
+      codec_extra="${codec_extra} -highbitdepth 1"
+    fi
   fi
 
   batch_temp="batch.sh" && \
@@ -182,6 +198,10 @@ function process_video() {
   batch_file="${batch_file//%%deshake%%/${deshake:-0}}"
   batch_file="${batch_file//%%deshake_processing_opts%%/${deshake_processing_opts}}"
   batch_file="${batch_file//%%deshake_detection_opts%%/${deshake_detection_phase}}"
+  batch_file="${batch_file//%%flash_threshold%%/${flash_threshold}}"
+  # quoted: the awk text has & and backslashes
+  batch_file="${batch_file//%%flashfill_awk%%/"$(<"${flashfill_awk}")"}"
+  batch_file="${batch_file//%%input_opts%%/${input_opts}}"
   batch_file="${batch_file//%%codec_v%%/${codec_v}}"
   batch_file="${batch_file//%%codec_extra%%/${codec_extra}}"
   batch_file="${batch_file//%%codec_a%%/${codec_a}}"

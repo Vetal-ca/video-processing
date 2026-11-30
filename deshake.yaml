@@ -4,6 +4,14 @@ profiles:
     detection_phase: "shakiness=9:accuracy=15"
     processing_phase: "smoothing=30:zoom=0,unsharp=5:5:0.8:3:3:0.4"
 
+  # Handheld concert with strobes and flashing lights: shaky1, plus flash frames get the
+  # motion of the nearest dark frame (flashfill.awk). Without it every flash jumps or
+  # rotates the picture. See tests/2026-11-29-deshake-strobe
+  concert-strobe:
+    detection_phase: "shakiness=9:accuracy=15"
+    processing_phase: "smoothing=30:zoom=0,unsharp=5:5:0.8:3:3:0.4"
+    flash_threshold: 3
+
   shaky2:
     detection_phase: "shakiness=7:accuracy=15:stepsize=32:mincontrast=0.3:show=0"
     processing_phase: "smoothing=30:zoom=0:optzoom=1:interpol=bicubic"

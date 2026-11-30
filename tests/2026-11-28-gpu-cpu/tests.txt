@@ -1,0 +1,13 @@
+h265-gpu-cq24||-c:v hevc_nvenc -preset p7 -tune hq -rc vbr -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1 -pix_fmt p010le -cq 24 -c:a aac|h265-gpu-cq24.mp4
+av1-gpu-cq30||-c:v av1_nvenc -preset p7 -tune hq -rc vbr -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1 -pix_fmt p010le -cq 30 -c:a libopus|av1-gpu-cq30.mkv
+h265-cpu||-c:v libx265 -crf 22 -c:a aac|h265-cpu.mp4
+av1-cpu||-c:v libsvtav1 -crf 30 -preset 6 -c:a libopus|av1-cpu.mkv
+av1-gpu-cq34||-c:v av1_nvenc -preset p7 -tune hq -rc vbr -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1 -pix_fmt p010le -cq 34 -c:a libopus|av1-gpu-cq34.mkv
+av1-gpu-cq36||-c:v av1_nvenc -preset p7 -tune hq -rc vbr -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1 -pix_fmt p010le -cq 36 -c:a libopus|av1-gpu-cq36.mkv
+av1-gpu-cq38||-c:v av1_nvenc -preset p7 -tune hq -rc vbr -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1 -pix_fmt p010le -cq 38 -c:a libopus|av1-gpu-cq38.mkv
+av1-gpufull-cq36|-hwaccel cuda -hwaccel_output_format cuda|-c:v av1_nvenc -preset p7 -tune hq -rc vbr -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1 -highbitdepth 1 -cq 36 -c:a libopus|av1-gpufull-cq36.mkv
+av1-gpufull-la-cq36|-hwaccel cuda -hwaccel_output_format cuda|-c:v av1_nvenc -preset p7 -tune hq -rc vbr -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1 -highbitdepth 1 -rc-lookahead 32 -lookahead_level 3 -cq 36 -c:a libopus|av1-gpufull-la-cq36.mkv
+h265-gpu-cq28||-c:v hevc_nvenc -preset p7 -tune hq -rc vbr -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1 -pix_fmt p010le -cq 28 -c:a aac|h265-gpu-cq28.mp4
+h265-gpu-cq30||-c:v hevc_nvenc -preset p7 -tune hq -rc vbr -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1 -pix_fmt p010le -cq 30 -c:a aac|h265-gpu-cq30.mp4
+av1-cpu-hwdec|-hwaccel cuda|-c:v libsvtav1 -crf 30 -preset 6 -c:a libopus|av1-cpu-hwdec.mkv
+h265-cpu-pools||-c:v libx265 -crf 22 -x265-params pools=16 -c:a aac|h265-cpu-pools.mp4

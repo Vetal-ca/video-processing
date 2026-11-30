@@ -51,26 +51,45 @@ Short and long options are equivalent.
     handheld:
       detection_phase: "shakiness=10:accuracy=15"
       processing_phase: "smoothing=30:zoom=0"
+      flash_threshold: 3   # optional
   ```
+
+  With `flash_threshold`, phase 1 also records each frame's mean luma (`signalstats`).
+  `flashfill.awk` then gives every frame lit by a flash the motion of the nearest dark
+  frame. A frame is lit when it is more than the threshold (0-255) brighter than the
+  darkest frame within 10 frames on each side, or than the previous frame. A flash
+  changes every contrast point at once, and vidstab reads it as a jump or a rotation.
+  `flashfill.awk` must be next to the main script; it is copied into `batch.sh`.
+
+  Profiles:
+
+  - `shaky1`: handheld, general use.
+  - `concert-strobe`: `shaky1` plus `flash_threshold: 3`, for handheld concert footage
+    with strobes and flashing lights. On footage without flashes it gives the same result
+    as `shaky1`. See `tests/2026-11-29-deshake-strobe`.
 
 - `-e, --encoding <h265|av1>`
   Select output codec and container.
   Default: h265.
 
     - h265
-      - Video: libx265 -crf 22
+      - Video: libx265 -crf 22 -x265-params pools=<CPU count>
+        (in WSL x265 finds no NUMA nodes and creates no thread pool without a count)
       - Audio: aac -b:a 128k
       - Extension: .h265.mp4
 
     - av1
       - Video: libsvtav1 -crf 30 -preset 6
-      - Audio: libopus -b:a 128k
-      - Extension: .av1.mkv
+      - Audio: aac -b:a 128k
+      - Extension: .av1.mp4
 
 - `-g, --gpu`
-  Encode on the NVIDIA GPU: `hevc_nvenc -cq 24` or `av1_nvenc -cq 30`, preset p7, 10-bit.
-  Same audio and extensions. Filters (rescale, deinterlace, deshake) still run on the CPU.
-  About 7x faster than libx265 and 5x faster than libsvtav1 on an RTX 5060 Ti (1080p).
+  Encode on the NVIDIA GPU: `hevc_nvenc -cq 28` or `av1_nvenc -cq 36`, preset p7, 10-bit.
+  About the size and quality of libx265 and libsvtav1, see `tests/2026-11-28-gpu-cpu`.
+  Same audio and extensions. Decoding runs on the GPU too (`-hwaccel cuda`). Without
+  rescale, deinterlace, VR or deshake the frames stay in GPU memory; with them, the
+  filters run on the CPU.
+  On an RTX 5060 Ti (1080p): AV1 7x faster than libsvtav1, h265 5x faster than libx265.
   The container gets `--device /dev/dxg --volume /usr/lib/wsl:/usr/lib/wsl:ro`.
 
   Check the GPU is visible:
@@ -85,7 +104,9 @@ Short and long options are equivalent.
 For each `input.ext` the script produces:
 
 - H.265: `input.h265.mp4`
-- AV1: `input.av1.mkv`
+- AV1: `input.av1.mp4`
+
+Both are mp4 with the index at the start (`-movflags +faststart`), so playback starts before the whole file loads.
 
 A log file is created in the target directory:
 
@@ -129,13 +150,19 @@ Process only `.mkv` files:
 ./process-video.sh --dir /path/to/videos --deinterlace --deshake handheld --encoding av1
 ```
 
-### 6. AV1 on the GPU
+### 6. Handheld concert with strobes, AV1 on the GPU
+
+```bash
+./process-video.sh --dir /path/to/videos --deshake concert-strobe --encoding av1 --gpu
+```
+
+### 7. AV1 on the GPU
 
 ```bash
 ./process-video.sh --dir /path/to/videos --encoding av1 --gpu
 ```
 
-### 7. VR video to normal perspective, H.265
+### 8. VR video to normal perspective, H.265
 
 ```bash
 ./process-video.sh --dir /path/to/vr_videos --vf --encoding h265
