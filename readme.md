@@ -51,7 +51,22 @@ Short and long options are equivalent.
     handheld:
       detection_phase: "shakiness=10:accuracy=15"
       processing_phase: "smoothing=30:zoom=0"
+      flash_threshold: 3   # optional
   ```
+
+  With `flash_threshold`, phase 1 also records each frame's mean luma (`signalstats`).
+  `flashfill.awk` then gives every frame lit by a flash the motion of the nearest dark
+  frame. A frame is lit when it is more than the threshold (0-255) brighter than the
+  darkest frame within 10 frames on each side, or than the previous frame. A flash
+  changes every contrast point at once, and vidstab reads it as a jump or a rotation.
+  `flashfill.awk` must be next to the main script; it is copied into `batch.sh`.
+
+  Profiles:
+
+  - `shaky1`: handheld, general use.
+  - `concert-strobe`: `shaky1` plus `flash_threshold: 3`, for handheld concert footage
+    with strobes and flashing lights. On footage without flashes it gives the same result
+    as `shaky1`. See `tests/2026-11-29-deshake-strobe`.
 
 - `-e, --encoding <h265|av1>`
   Select output codec and container.
@@ -135,13 +150,19 @@ Process only `.mkv` files:
 ./process-video.sh --dir /path/to/videos --deinterlace --deshake handheld --encoding av1
 ```
 
-### 6. AV1 on the GPU
+### 6. Handheld concert with strobes, AV1 on the GPU
+
+```bash
+./process-video.sh --dir /path/to/videos --deshake concert-strobe --encoding av1 --gpu
+```
+
+### 7. AV1 on the GPU
 
 ```bash
 ./process-video.sh --dir /path/to/videos --encoding av1 --gpu
 ```
 
-### 7. VR video to normal perspective, H.265
+### 8. VR video to normal perspective, H.265
 
 ```bash
 ./process-video.sh --dir /path/to/vr_videos --vf --encoding h265

@@ -12,12 +12,14 @@ function process_video() {
   local this_dir
   local deshake_profiles
   local batch_template
+  local flashfill_awk
 
   this_script=$(readlink -f "${0}")
   this_dir=$(dirname "${this_script}")
 
   deshake_profiles="${this_dir}/deshake.yaml"
   batch_template="${this_dir}/batch_template.sh"
+  flashfill_awk="${this_dir}/flashfill.awk"
 
 
   opts=$(getopt -o s:d:r:ive:g --long select:,dir:,rescale:,deinterlace,vf,deshake:,encoding:,gpu -n 'parse-options' -- "$@")
@@ -144,7 +146,7 @@ function process_video() {
     vf_opts="-vf \"crop=iw/2:ih:0:0,lenscorrection=k1=0.18:k2=0.03:i=bilinear,scale=1920:1080\""
   fi
 
-  local deshake_opts deshake_detection_phase deshake_processing_phase
+  local deshake_opts deshake_detection_phase deshake_processing_phase flash_threshold=""
   if [ -z "${deshake_profile+set}" ]; then
     deshake_processing_opts=""
     deshake_detection_phase=""
@@ -158,6 +160,7 @@ function process_video() {
     fi 
     deshake_detection_phase=$(echo "${deshake_data}" | jq -r ".detection_phase")
     deshake_processing_phase=$(echo "${deshake_data}" | jq -r ".processing_phase")
+    flash_threshold=$(echo "${deshake_data}" | jq -r ".flash_threshold // empty")
     deshake_processing_opts="-vf \"vidstabtransform=input=\${deshake_transforms}:${deshake_processing_phase}\""
   fi
 
@@ -195,6 +198,9 @@ function process_video() {
   batch_file="${batch_file//%%deshake%%/${deshake:-0}}"
   batch_file="${batch_file//%%deshake_processing_opts%%/${deshake_processing_opts}}"
   batch_file="${batch_file//%%deshake_detection_opts%%/${deshake_detection_phase}}"
+  batch_file="${batch_file//%%flash_threshold%%/${flash_threshold}}"
+  # quoted: the awk text has & and backslashes
+  batch_file="${batch_file//%%flashfill_awk%%/"$(<"${flashfill_awk}")"}"
   batch_file="${batch_file//%%input_opts%%/${input_opts}}"
   batch_file="${batch_file//%%codec_v%%/${codec_v}}"
   batch_file="${batch_file//%%codec_extra%%/${codec_extra}}"

@@ -73,19 +73,25 @@ ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 72ch; }
 <main>
   <header>
     <h1>GPU vs CPU encode test</h1>
-    <p class="sub"><span class="mono">E:\03\test-file.mp4</span>: H.264 1080p25, 5:17, 7.8 Mbit/s, 314 MB. Image <span class="mono">vetalca/ffmpeg:9.1</span>, RTX 5060 Ti, Ryzen 7 3700X (16 threads). Quality is measured against the source.</p>
+    <p class="sub">Two clips, the same encodes. Image <span class="mono">vetalca/ffmpeg:9.1</span>, RTX 5060 Ti, Ryzen 7 3700X (16 threads). Quality is measured against the source.</p>
+    <div class="controls" role="group" aria-label="Clip" style="margin-top:12px;margin-bottom:0">
+      <span>Clip</span>
+      <button class="seg" id="c-test" data-clip="test" aria-pressed="true">test-file.mp4: H.264 1080p25, 7.8 Mbit/s, 5:17</button>
+      <button class="seg" id="c-c0172" data-clip="c0172" aria-pressed="false">C0172.mp4: Sony H.264 1080p50, 50 Mbit/s, 2:15</button>
+    </div>
   </header>
 
   <section class="verdict" aria-label="Summary">
     <div class="panel rec">
       <div class="kicker">Chosen: process-video.sh --encoding av1 --gpu</div>
       <div class="big">AV1 GPU, full GPU pipeline, cq 36</div>
-      <p>100 MB, compared with 109 MB for SVT-AV1. <b>31 s instead of 215 s.</b> The CPU uses 0.6 thread instead of 12.6. XPSNR is higher than SVT-AV1, SSIM and PSNR are a little lower (0.962 against 0.965).</p>
+      <p>About the size of SVT-AV1, 7 times faster, CPU almost idle, on both clips. XPSNR is higher than SVT-AV1, SSIM and PSNR are a little lower.</p>
+      <p class="note">test-file: 100 MB against 109 MB, <b>31 s against 215 s</b>, SSIM 0.962 against 0.965.<br>C0172: 81 MB against 77 MB, <b>26 s against 190 s</b>, SSIM 0.981 against 0.982.</p>
     </div>
     <div class="panel">
       <div class="kicker">Closer to SVT-AV1 on SSIM</div>
       <div class="big">Same with lookahead</div>
-      <p><span class="mono">-rc-lookahead 32 -lookahead_level 3</span>: 112 MB, 62 s, SSIM 0.964. Twice the time for a small gain.</p>
+      <p><span class="mono">-rc-lookahead 32 -lookahead_level 3</span>: about 10% larger, twice the time, SSIM up by 0.002 or less. Not worth it on either clip.</p>
     </div>
     <div class="panel">
       <div class="kicker">Mixed CPU + GPU</div>
@@ -102,7 +108,7 @@ ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 72ch; }
       <button class="seg" id="m-ssim" data-m="ssim" aria-pressed="false">SSIM</button>
       <button class="seg" id="m-psnr" data-m="psnr" aria-pressed="false">PSNR</button>
     </div>
-    <p class="note">h265 --gpu now uses cq 28 with GPU decode. Up and to the left is better: higher quality, smaller file. The source is 314 MB.</p>
+    <p class="note">Up and to the left is better: higher quality, smaller file. <span id="srcnote"></span></p>
     <div class="chartwrap" id="chartwrap">
       <svg id="chart" viewBox="0 0 900 420" role="img" aria-label="File size against quality for each encode"></svg>
       <div class="tip" id="tip" hidden></div>
@@ -145,7 +151,9 @@ ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 72ch; }
   <section class="panel">
     <h2>Findings</h2>
     <ul>
-      <li><b>The quality differences are small.</b> The whole range is SSIM 0.960 to 0.968. Before you pick, look at the same scene in the files in <span class="mono">E:\03\compare</span> and <span class="mono">E:\03\compare\tune</span>.</li>
+      <li><b>The quality differences are small.</b> SSIM spans 0.960 to 0.968 on test-file and 0.980 to 0.983 on C0172. C0172 scores higher overall because its source has 6 times the bitrate.</li>
+      <li><b>C0172 confirms the AV1 choice.</b> AV1 GPU cq 36 lands within 5% of SVT-AV1's size on both clips, with the same order of XPSNR, SSIM and PSNR.</li>
+      <li><b>h265 GPU cq 28 is larger than x265 on C0172</b> (121 MB against 78 MB), while it was smaller on test-file (148 MB against 162 MB). On a high-bitrate source, cq 30 is the closer match to x265 crf 22.</li>
       <li><b>The old GPU defaults in <span class="mono">process-video.sh</span> kept too much data.</b> <span class="mono">-cq 24</span> (h265) gave 85% of the source size, <span class="mono">-cq 30</span> (AV1) gave 60%. At AV1 <span class="mono">-cq 36</span> the file is the size of SVT-AV1's.</li>
       <li><b>Full GPU pipeline</b> (<span class="mono">-hwaccel cuda -hwaccel_output_format cuda</span>, <span class="mono">-highbitdepth 1</span> instead of <span class="mono">-pix_fmt p010le</span>): the same file and quality as CPU decode, but the CPU drops from 3.7 threads to 0.6.</li>
       <li><b>Lookahead</b> (<span class="mono">-rc-lookahead 32 -lookahead_level 3</span>) at the same cq: a 12% larger file, the same SSIM as cq 34 at a 9% smaller size, and twice the time (still 3.5 times faster than SVT-AV1).</li>
@@ -156,7 +164,8 @@ ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 72ch; }
 </main>
 
 <script>
-const D = [
+const CLIPS = {
+  test: {src:"test-file.mp4", srcMb:314.1, rows:[
   {id:"h265-gpu-cq24", name:"h265 GPU cq 24", tag:"old default", kind:"gpu", codec:"h265", xpsnr:34.7507, ssim:0.967555, psnr:35.4846, mb:265.9, s:50.5, cpu:2.3, nvenc:96},
   {id:"av1-gpu-cq30", name:"AV1 GPU cq 30", tag:"old default", kind:"gpu", codec:"av1", xpsnr:34.3788, ssim:0.966336, psnr:35.4330, mb:188.1, s:34.6, cpu:3.6, nvenc:78},
   {id:"h265-gpu-cq28", name:"h265 GPU cq 28", tag:"h265 --gpu", kind:"gpu", codec:"h265", xpsnr:33.9643, ssim:0.964010, psnr:35.3102, mb:148.3, s:50.4, cpu:2.4, nvenc:96},
@@ -168,7 +177,23 @@ const D = [
   {id:"h265-gpu-cq30", name:"h265 GPU cq 30", kind:"gpu", codec:"h265", xpsnr:33.5045, ssim:0.961461, psnr:35.1878, mb:109.4, s:50.4, cpu:2.3, nvenc:96},
   {id:"av1-cpu", name:"AV1 CPU SVT-AV1 crf 30", tag:"script default", note:"GPU decode: identical file, same time", kind:"cpu", codec:"av1", xpsnr:33.2540, ssim:0.964553, psnr:35.3384, mb:109.3, s:215.2, cpu:12.6, nvenc:0},
   {id:"av1-gpu-cq38", name:"AV1 GPU cq 38", kind:"gpu", codec:"av1", xpsnr:33.2009, ssim:0.960098, psnr:35.1447, mb:81.9, s:33.5, cpu:3.7, nvenc:79},
-];
+]},
+  c0172: {src:"C0172.mp4", srcMb:872.5, rows:[
+  {id:"h265-gpu-cq24", name:"h265 GPU cq 24", tag:"old default", kind:"gpu", codec:"h265", xpsnr:39.0393, ssim:0.983428, psnr:45.2729, mb:229.7, s:43.0, cpu:3.4, nvenc:95},
+  {id:"av1-gpu-cq30", name:"AV1 GPU cq 30", tag:"old default", kind:"gpu", codec:"av1", xpsnr:38.5707, ssim:0.982374, psnr:45.0305, mb:155.7, s:30.5, cpu:5.1, nvenc:75},
+  {id:"av1-gpu-cq34", name:"AV1 GPU cq 34", kind:"gpu", codec:"av1", xpsnr:38.0802, ssim:0.981192, psnr:44.1909, mb:99.5, s:30.9, cpu:5.4, nvenc:76},
+  {id:"h265-gpu-cq28", name:"h265 GPU cq 28", tag:"h265 --gpu", kind:"gpu", codec:"h265", xpsnr:38.0783, ssim:0.981345, psnr:44.0463, mb:121.0, s:42.9, cpu:3.5, nvenc:97},
+  {id:"av1-gpu-cq36", name:"AV1 GPU cq 36", kind:"gpu", codec:"av1", xpsnr:37.8372, ssim:0.980600, psnr:43.7411, mb:81.0, s:31.0, cpu:5.1, nvenc:71},
+  {id:"av1-gpufull-cq36", name:"AV1 GPU full cq 36", tag:"av1 --gpu", rec:true, kind:"gpufull", codec:"av1", xpsnr:37.8355, ssim:0.980596, psnr:43.7373, mb:80.9, s:26.2, cpu:0.7, nvenc:84},
+  {id:"av1-gpufull-la-cq36", name:"AV1 GPU full + lookahead cq 36", kind:"gpufull", codec:"av1", xpsnr:37.8230, ssim:0.980819, psnr:44.3120, mb:88.3, s:48.7, cpu:0.5, nvenc:74},
+  {id:"h265-gpu-cq30", name:"h265 GPU cq 30", kind:"gpu", codec:"h265", xpsnr:37.6813, ssim:0.980396, psnr:43.3703, mb:88.3, s:42.9, cpu:3.4, nvenc:98},
+  {id:"av1-gpu-cq38", name:"AV1 GPU cq 38", kind:"gpu", codec:"av1", xpsnr:37.5798, ssim:0.979948, psnr:43.2593, mb:66.5, s:31.0, cpu:5.2, nvenc:73},
+  {id:"av1-cpu", name:"AV1 CPU SVT-AV1 crf 30", tag:"script default", kind:"cpu", codec:"av1", xpsnr:36.6636, ssim:0.982054, psnr:44.3196, mb:77.2, s:189.5, cpu:11.2, nvenc:0},
+  {id:"h265-cpu", name:"h265 CPU x265 crf 22", tag:"script default", note:"with pools=16", kind:"cpu", codec:"h265", xpsnr:36.4207, ssim:0.980308, psnr:43.4597, mb:77.5, s:196.3, cpu:11.7, nvenc:0},
+]},
+};
+let clip = "test";
+let D = CLIPS[clip].rows;
 const KIND = {cpu:"CPU encode", gpu:"GPU encode, CPU decode", gpufull:"GPU encode + GPU decode"};
 const COLOR = k => `var(--${k})`;
 const METRIC = {xpsnr:{label:"XPSNR Y, dB", fmt:v=>v.toFixed(2)}, ssim:{label:"SSIM Y", fmt:v=>v.toFixed(4)}, psnr:{label:"PSNR Y, dB", fmt:v=>v.toFixed(2)}};
@@ -191,7 +216,7 @@ function draw() {
   svg.replaceChildren();
   const vals = D.map(d => d[metric]);
   let ylo = Math.min(...vals), yhi = Math.max(...vals); const pad = (yhi - ylo) * 0.08; ylo -= pad; yhi += pad;
-  const xlo = 60, xhi = 280;
+  const mbs = D.map(d => d.mb), xlo = Math.min(...mbs) * 0.85, xhi = Math.max(...mbs) * 1.05;
   const x = v => M.l + (v - xlo) / (xhi - xlo) * (W - M.l - M.r);
   const y = v => H - M.b - (v - ylo) / (yhi - ylo) * (H - M.t - M.b);
   for (const t of niceTicks(ylo, yhi, 5)) {
@@ -199,7 +224,8 @@ function draw() {
     svg.append(el("line", {x1:M.l, x2:W-M.r, y1:y(t), y2:y(t), stroke:"var(--line)", "stroke-width":1}));
     svg.append(el("text", {x:M.l-8, y:y(t)+4, "text-anchor":"end"}, METRIC[metric].fmt(t)));
   }
-  for (const t of [80,120,160,200,240,280]) {
+  for (const t of niceTicks(xlo, xhi, 6)) {
+    if (t < xlo || t > xhi) continue;
     svg.append(el("line", {x1:x(t), x2:x(t), y1:H-M.b, y2:H-M.b+5, stroke:"var(--axis)"}));
     svg.append(el("text", {x:x(t), y:H-M.b+18, "text-anchor":"middle"}, t + " MB"));
   }
@@ -218,12 +244,12 @@ function draw() {
     g.append(mark);
     g.append(el("circle", {cx, cy, r:16, fill:"transparent"}));
     if (LABELED.has(d.id)) {
-      const right = d.mb < 230;
+      const right = x(d.mb) < W - M.r - 230;
       g.append(el("text", {class:"lbl", x: right ? cx + 14 : cx - 14, y: cy + 4, "text-anchor": right ? "start" : "end"}, d.name.replace(" SVT-AV1","").replace(" x265","")));
     }
     const show = () => {
       tip.innerHTML = `<b>${d.name}</b>${d.tag ? ` <span class="tag">${d.tag}</span>` : ""}<br>${KIND[d.kind]}<br>` +
-        `Size ${d.mb} MB (${Math.round(d.mb/314.1*100)}% of source)<br>XPSNR ${d.xpsnr.toFixed(2)} · SSIM ${d.ssim.toFixed(4)} · PSNR ${d.psnr.toFixed(2)}<br>` +
+        `Size ${d.mb} MB (${Math.round(d.mb/CLIPS[clip].srcMb*100)}% of source)<br>XPSNR ${d.xpsnr.toFixed(2)} · SSIM ${d.ssim.toFixed(4)} · PSNR ${d.psnr.toFixed(2)}<br>` +
         `Time ${Math.round(d.s)} s · CPU ${d.cpu} threads${d.nvenc ? ` · NVENC ${d.nvenc}%` : ""}${d.note ? `<br><i>${d.note}</i>` : ""}`;
       tip.hidden = false;
       const r = svg.getBoundingClientRect(), s = r.width / W;
@@ -254,12 +280,22 @@ function table() {
   document.getElementById("sortnote").textContent = `Sorted by ${METRIC[metric].label.split(",")[0]}. Bars are scaled to the largest value in the column.`;
 }
 
-document.querySelectorAll("button.seg").forEach(b => b.addEventListener("click", () => {
-  metric = b.dataset.m;
-  document.querySelectorAll("button.seg").forEach(o => o.setAttribute("aria-pressed", o === b));
+function render() {
+  D = CLIPS[clip].rows;
+  document.getElementById("srcnote").textContent = `The source ${CLIPS[clip].src} is ${Math.round(CLIPS[clip].srcMb)} MB.`;
   tip.hidden = true; draw(); table();
+}
+document.querySelectorAll("button.seg[data-m]").forEach(b => b.addEventListener("click", () => {
+  metric = b.dataset.m;
+  document.querySelectorAll("button.seg[data-m]").forEach(o => o.setAttribute("aria-pressed", o === b));
+  render();
 }));
-draw(); table();
+document.querySelectorAll("button.seg[data-clip]").forEach(b => b.addEventListener("click", () => {
+  clip = b.dataset.clip;
+  document.querySelectorAll("button.seg[data-clip]").forEach(o => o.setAttribute("aria-pressed", o === b));
+  render();
+}));
+render();
 </script>
 
 </body>

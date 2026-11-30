@@ -58,6 +58,32 @@ in place of `-pix_fmt p010le`.
 - SVT-AV1 is high on SSIM and PSNR and low on XPSNR. Its default tuning targets PSNR, which
   is the likely reason.
 
+## Second clip: C0172.mp4, 2026-11-29
+
+Sony camera file, H.264 1920x1080 50 fps, 50 Mbit/s, 2:15, 872 MB, PCM audio. The same
+tests except `h265-cpu` without `pools` and `av1-cpu-hwdec`, which gave nothing new on the
+first clip. Rows in `results.csv` with `clip=C0172`; `report.html` switches between the clips.
+
+| Test | Size, MB | Time, s | CPU threads | XPSNR | SSIM | PSNR |
+|---|---|---|---|---|---|---|
+| h265 GPU cq 24 (old `h265 --gpu`) | 229.7 | 43 | 3.4 | 39.04 | 0.9834 | 45.27 |
+| AV1 GPU cq 30 (old `av1 --gpu`) | 155.7 | 31 | 5.1 | 38.57 | 0.9824 | 45.03 |
+| AV1 GPU cq 34 | 99.5 | 31 | 5.4 | 38.08 | 0.9812 | 44.19 |
+| h265 GPU cq 28 (`h265 --gpu`) | 121.0 | 43 | 3.5 | 38.08 | 0.9813 | 44.05 |
+| AV1 GPU cq 36 | 81.0 | 31 | 5.1 | 37.84 | 0.9806 | 43.74 |
+| **AV1 GPU full pipeline cq 36 (`av1 --gpu`)** | **80.9** | **26** | **0.7** | **37.84** | **0.9806** | **43.74** |
+| AV1 GPU full pipeline, lookahead, cq 36 | 88.3 | 49 | 0.5 | 37.82 | 0.9808 | 44.31 |
+| h265 GPU cq 30 | 88.3 | 43 | 3.4 | 37.68 | 0.9804 | 43.37 |
+| AV1 GPU cq 38 | 66.5 | 31 | 5.2 | 37.58 | 0.9799 | 43.26 |
+| SVT-AV1 crf 30 preset 6 (`av1`) | 77.2 | 190 | 11.2 | 36.66 | 0.9821 | 44.32 |
+| x265 crf 22, `pools=16` (`h265`) | 77.5 | 196 | 11.7 | 36.42 | 0.9803 | 43.46 |
+
+- `av1 --gpu` matches the first clip: within 5% of SVT-AV1's size, 7 times faster, CPU almost
+  idle, XPSNR higher, SSIM and PSNR slightly lower.
+- h265 GPU cq 28 is larger than x265 here (121 MB against 78 MB); on the first clip it was
+  smaller. On a high-bitrate source, cq 30 is the closer match.
+- Lookahead again costs twice the time for SSIM +0.0002.
+
 ## Quality metrics
 
 Each metric compares every frame of the encode with the same source frame, on brightness

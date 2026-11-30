@@ -9,6 +9,15 @@ logfile="./compression.log"
 touch "${logfile}"
 echo "touch ${logfile}"
 
+# deshake profile with flash_threshold: flash frames get the motion of the nearest dark frame
+flash_threshold="%%flash_threshold%%"
+flashfill_awk="./flashfill.$$.awk"
+if [ -n "${flash_threshold}" ]; then
+  cat > "${flashfill_awk}" <<'FLASHFILL_AWK'
+%%flashfill_awk%%
+FLASHFILL_AWK
+fi
+
 for src_file in %%select%%; do
   echo "${src_file}"
   echo "Compressing ${src_file} ..." >> "${logfile}"
@@ -23,10 +32,20 @@ for src_file in %%select%%; do
 
   if [ "%%deshake%%" = "1" ]; then
     echo "Performing deshake, phase 1" >> "${logfile}"
+    luma="${deshake_transforms%.trf}.yavg"
+    stats=""
+    if [ -n "${flash_threshold}" ]; then
+      stats="signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=${luma},"
+    fi
     ffmpeg \
       -i "${src_file}" \
-      -vf "vidstabdetect=%%deshake_detection_opts%%:result=${deshake_transforms}" \
+      -vf "${stats}vidstabdetect=%%deshake_detection_opts%%:result=${deshake_transforms}" \
       -f null -
+    if [ -n "${flash_threshold}" ]; then
+      awk -v thr="${flash_threshold}" -f "${flashfill_awk}" "${luma}" "${deshake_transforms}" > "${deshake_transforms}.new"
+      mv "${deshake_transforms}.new" "${deshake_transforms}"
+      rm -f "${luma}"
+    fi
   fi
 
   echo "Performing deshake, phase 2" >> "${logfile}"
@@ -51,6 +70,8 @@ for src_file in %%select%%; do
 
   echo "Processed: \"${src_file}\" => \"${dst_file}\"" >> "${logfile}"
 done
+
+rm -f "${flashfill_awk}"
 
 # Self-delete when run as the generated batch
 rm -- "$0"
