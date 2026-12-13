@@ -3,7 +3,7 @@
 set -euo pipefail
 
   usage() {
-    echo "Usage: ${0##*/} -d|dir <dir_with_video_files> -s|--select *.ext -r|--rescale 1920 -i|--deinterlace -v|--vf --deshake <profile> -e|--encoding h265|av1 -g|--gpu"
+    echo "Usage: ${0##*/} -d|dir <dir_with_video_files> -s|--select *.ext -r|--rescale 1920 -i|--deinterlace -v|--vf --deshake <profile> -e|--encoding h265|av1 -g|--gpu -a|--audio aac|copy --wait --resume"
     exit 1
   }
 
@@ -22,7 +22,7 @@ function process_video() {
   flashfill_awk="${this_dir}/flashfill.awk"
 
 
-  opts=$(getopt -o s:d:r:ive:g --long select:,dir:,rescale:,deinterlace,vf,deshake:,encoding:,gpu -n 'parse-options' -- "$@")
+  opts=$(getopt -o s:d:r:ive:ga: --long select:,dir:,rescale:,deinterlace,vf,deshake:,encoding:,gpu,audio:,wait,resume -n 'parse-options' -- "$@")
   if [ $? != 0 ]; then
     echo "Failed parsing options." >&2
     usage
@@ -39,6 +39,9 @@ function process_video() {
   local deshake_profile
   local encoding="h265"
   local gpu=""
+  local audio="aac"
+  local wait=""
+  local resume=""
 
   while true; do
     case "$1" in
@@ -75,6 +78,18 @@ function process_video() {
       gpu="1"
       shift
       ;;
+    -a | --audio) # aac: re-encode at 128k; copy: keep the source audio
+      audio="$2"
+      shift 2
+      ;;
+    --wait) # run in the foreground, exit with the batch's status
+      wait="1"
+      shift
+      ;;
+    --resume) # allow an existing compression.log (outputs that exist are always skipped)
+      resume="1"
+      shift
+      ;;
     --)
       shift
       break
@@ -91,25 +106,35 @@ function process_video() {
     usage
   fi
 
-  local codec_v codec_extra codec_a codec_ext
+  local codec_v codec_extra codec_ext
   # NVENC: constant quality, slowest preset. The -cq values give about the size and quality
   # of the CPU encoders, see tests/2026-11-28-gpu-cpu
   local nvenc_opts="-preset p7 -tune hq -rc vbr -b:v 0 -multipass fullres -spatial-aq 1 -temporal-aq 1"
   case "${encoding}${gpu:+-gpu}" in
   h265) # pools: in WSL x265 finds no NUMA nodes and creates no thread pool without a count
-    codec_v="libx265" codec_extra="-crf 22 -x265-params pools=$(nproc)" codec_a="aac" codec_ext="h265.mp4"
+    codec_v="libx265" codec_extra="-crf 22 -x265-params pools=$(nproc)" codec_ext="h265.mp4"
     ;;
   h265-gpu)
-    codec_v="hevc_nvenc" codec_extra="${nvenc_opts} -cq 28" codec_a="aac" codec_ext="h265.mp4"
+    codec_v="hevc_nvenc" codec_extra="${nvenc_opts} -cq 28" codec_ext="h265.mp4"
     ;;
   av1)
-    codec_v="libsvtav1" codec_extra="-crf 30 -preset 6" codec_a="aac" codec_ext="av1.mp4"
+    codec_v="libsvtav1" codec_extra="-crf 30 -preset 6" codec_ext="av1.mp4"
     ;;
   av1-gpu)
-    codec_v="av1_nvenc" codec_extra="${nvenc_opts} -cq 36" codec_a="aac" codec_ext="av1.mp4"
+    codec_v="av1_nvenc" codec_extra="${nvenc_opts} -cq 36" codec_ext="av1.mp4"
     ;;
   *)
     echo "Unknown encoding '${encoding}', expected h265 or av1" >&2
+    usage
+    ;;
+  esac
+
+  local audio_opts
+  case "${audio}" in
+  aac) audio_opts="-c:a aac -b:a 128k" ;;
+  copy) audio_opts="-c:a copy" ;;
+  *)
+    echo "Unknown audio '${audio}', expected aac or copy" >&2
     usage
     ;;
   esac
@@ -183,7 +208,7 @@ function process_video() {
   gid=$(id -g "$(whoami)") && \
 
   dest_log="${dir}/compression.log"
-  if test -f "${dest_log}"; then
+  if [ -z "${resume}" ] && test -f "${dest_log}"; then
     echo "\"${dest_log}\" file exists, executed by accident ?"
     exit 1
   fi
@@ -204,17 +229,25 @@ function process_video() {
   batch_file="${batch_file//%%input_opts%%/${input_opts}}"
   batch_file="${batch_file//%%codec_v%%/${codec_v}}"
   batch_file="${batch_file//%%codec_extra%%/${codec_extra}}"
-  batch_file="${batch_file//%%codec_a%%/${codec_a}}"
+  batch_file="${batch_file//%%audio_opts%%/${audio_opts}}"
   batch_file="${batch_file//%%codec_ext%%/${codec_ext}}"
   batch_temp_full="${dir}/${batch_temp}"
   echo "${batch_file}" >"${batch_temp_full}"
   
 
-  chmod +x "${batch_temp_full}" && \
-  docker run -d --volume "${dir}":/tmp -w="/tmp" --rm \
+  chmod +x "${batch_temp_full}"
+  local detach=(-d)
+  if [ -n "${wait}" ]; then
+    detach=()
+  fi
+  # the batch deletes itself when it succeeds; with --wait a failed one is removed here
+  if ! docker run "${detach[@]}" --volume "${dir}":/tmp -w="/tmp" --rm \
     --user "${uid}":"${gid}" \
     "${gpu_opts[@]}" \
-    --entrypoint /bin/sh "${image}" "./${batch_temp}"
+    --entrypoint /bin/sh "${image}" "./${batch_temp}"; then
+    rm -f "${batch_temp_full}"
+    return 1
+  fi
 }
 
 process_video "$@"
